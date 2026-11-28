@@ -4,7 +4,7 @@ Bản này mở trực tiếp bàn quay sau khi đăng nhập. Không cần exte
 
 ## Sử dụng
 
-1. Đăng nhập / tạo tài khoản.
+1. Bấm Tiếp tục bằng Google. Không dùng mật khẩu riêng.
 2. Vào Tài khoản, kết nối Google Drive của chính tài khoản đó. Ứng dụng tạo thư mục gốc riêng.
 3. Chọn 480p hoặc 720p, bật micro nếu cần. Bấm Bắt đầu phiên quay một lần.
 4. Đưa mã vận đơn (mã vạch hoặc QR chứa mã vận đơn) vào camera. Mã đọc ổn định sẽ bắt đầu video và phát thông báo.
@@ -37,3 +37,13 @@ Google Drive phải còn đủ dung lượng. Render miễn phí không có ổ 
 Build TypeScript + Vite. Kiểm thử mã vạch/QR, ngày tại mốc qua nửa đêm, quyền truy cập tài khoản, ghi mã không nhập đơn, hàng đợi theo tài khoản, khôi phục đoạn gián đoạn, upload Drive thiếu byte/lỗi, kiểm tra thư mục có quyền ghi.
 
 Chưa chứng nhận phiên quay liên tiếp trên iPhone thật và tài khoản Drive sản xuất trong môi trường này. Cần kiểm tra camera và OAuth thực tế sau triển khai.
+
+## Google login mới
+
+Khai báo cả hai Authorized redirect URIs cho môi trường local:
+- http://127.0.0.1:5174/api/auth/google/callback
+- http://127.0.0.1:5174/api/drive/callback
+
+Khi triển khai, thêm hai URI tương tự với tên miền HTTPS của ứng dụng. Đăng nhập chỉ xin openid/email/profile; Drive xin riêng sau đăng nhập. Dùng thư viện google-auth-library xác minh token, PKCE và state một lần gắn với cookie trình duyệt. Email Gmail đã được Google xác minh liên kết lại tài khoản cũ để giữ video. Email bên thứ ba đã tồn tại cần xác minh riêng, không tự ghép.
+
+Nếu không còn secret cũ: tạo Web client mới và lưu Client ID/Secret khi hộp thoại tạo hiện ra. Không xóa client cũ đang dùng cho Render. Không commit secret vào Git. Điền GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET trong .env local hoặc Environment của Render, rồi khởi động lại. Nút đăng nhập sẽ bị khóa khi chưa cấu hình.

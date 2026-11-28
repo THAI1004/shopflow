@@ -1,11 +1,13 @@
+import {createGoogleLogin} from './google-login.mjs';
 import {day} from '../lib/orders.mjs';
 import express from 'express';import helmet from 'helmet';import path from 'node:path';import {randomUUID,randomBytes,createHash} from 'node:crypto';import {existsSync,readFileSync} from 'node:fs';
-import {root} from './config.mjs';import {httpError,digest,hashPassword,verifyPassword,currentUser,requireUser,requireOrigin,issueSession,clearSession,shopAccess,rateLimit} from './security.mjs';
+import {root} from './config.mjs';import {httpError,digest,currentUser,requireUser,requireOrigin,issueSession,clearSession,shopAccess,rateLimit} from './security.mjs';
 import {EventEmitter} from 'node:events';
 import {importOrders,recordEvent,bump,deleteOrdersBulk,deleteRevenueOrders} from './domain.mjs';import {putVideo,streamVideo} from './storage.mjs';import {createDrive} from './drive.mjs';
 const now=()=>new Date().toISOString();
 export async function createApp({db,config,fetchImpl=fetch}){
- const app=express(),updates=new EventEmitter(),streams=new Map(),drive=createDrive({db,config,fetchImpl}),dummyHash=await hashPassword(randomBytes(24).toString('hex'));let uploads=0;updates.setMaxListeners(100);
+ const googleLogin=createGoogleLogin({db,config,fetchImpl});
+ const app=express(),updates=new EventEmitter(),streams=new Map(),drive=createDrive({db,config,fetchImpl});let uploads=0;updates.setMaxListeners(100);
  app.disable('x-powered-by');app.set('trust proxy',config.proxyHops);
  app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'","'wasm-unsafe-eval'"],styleSrc:["'self'","'unsafe-inline'"],imgSrc:["'self'",'data:','blob:'],mediaSrc:["'self'",'blob:'],connectSrc:["'self'"],workerSrc:["'self'",'blob:'],objectSrc:["'none'"],frameAncestors:["'none'"],upgradeInsecureRequests:config.environment==='production'?[]:null}},crossOriginEmbedderPolicy:false,hsts:config.environment==='production'?undefined:false}));
  app.use('/api',(req,res,next)=>{res.set('Cache-Control','no-store');if(!['GET','HEAD','OPTIONS'].includes(req.method))requireOrigin(req,config);next();});
@@ -13,30 +15,13 @@ export async function createApp({db,config,fetchImpl=fetch}){
  app.use('/api/video',async(req,res,next)=>{await shopAccess(req,db);if(req.method==='POST'){if(uploads>=2)throw httpError(429,'Máy chủ đang nhận video khác. Bản trên thiết bị được giữ, hãy tải lại sau.');uploads++;let released=false;const release=()=>{if(!released){released=true;uploads--;}};res.on('finish',release);res.on('close',release);}next();});
  app.use('/api/video',express.raw({type:()=>true,limit:'128mb'}));app.use(express.json({limit:'2mb'}));
  app.get('/api/health',async(_req,res)=>{await db.query('SELECT 1');res.json({ok:true});});
- app.get('/api/auth',async(req,res)=>res.json({user:await currentUser(req,db),registration:config.registration}));
+ app.get('/api/auth',async(req,res)=>res.json({user:await currentUser(req,db),registration:false,googleConfigured:!!(config.googleId&&config.googleSecret)}));
  app.post('/api/auth',async(req,res)=>{
   const b=req.body||{};if(b.action==='logout'){await clearSession(req,res,db,config);res.json({ok:true});return;}
-  const email=String(b.email||'').trim().toLowerCase(),password=b.password;
-  if(b.action==='password'){
-   const user=await requireUser(req,db);if(typeof b.newPassword!=='string'||b.newPassword.length<10||b.newPassword.length>256)throw httpError(400,'Mật khẩu mới cần từ 10 đến 256 ký tự.');
-   await rateLimit(db,config,'password|'+user.id,10,15*60000);const stored=await db.first('SELECT password_hash FROM users WHERE id=?',[user.id]);if(typeof password!=='string'||!await verifyPassword(password,stored.password_hash))throw httpError(400,'Mật khẩu hiện tại chưa đúng.');
-   const hash=await hashPassword(b.newPassword);await db.transaction(async tx=>{await tx.query('UPDATE users SET password_hash=? WHERE id=?',[hash,user.id]);await tx.query('DELETE FROM sessions WHERE user_id=?',[user.id]);});await issueSession(res,db,config,user);res.json({ok:true});return;
-  }
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>190||typeof password!=='string'||password.length>256)throw httpError(400,'Nhập email và mật khẩu hợp lệ.');
-  if(b.action==='register'){
-   if(!config.registration)throw httpError(403,'Trang này đang tắt đăng ký mới.');await rateLimit(db,config,'register|'+req.ip,8,3600000);
-   const name=String(b.name||'').trim();if(password.length<10||!name||name.length>100)throw httpError(400,'Nhập tên và mật khẩu ít nhất 10 ký tự.');
-   const user={id:randomUUID(),email,name},hash=await hashPassword(password);
-   try{await db.query('INSERT INTO users(id,email,name,password_hash,created_at) VALUES(?,?,?,?,?)',[user.id,email,name,hash,now()]);}catch(e){if(e.code==='ER_DUP_ENTRY')throw httpError(409,'Email này đã được đăng ký.');throw e;}
-   await clearSession(req,res,db,config);await issueSession(res,db,config,user);res.status(201).json({ok:true,user});return;
-  }
-  if(b.action==='login'){
-   await rateLimit(db,config,'login-ip|'+req.ip,50,15*60000);await rateLimit(db,config,'login-email|'+email,20,15*60000);
-   const row=await db.first('SELECT * FROM users WHERE email=?',[email]),valid=await verifyPassword(password,row?.password_hash||dummyHash);if(!row||!valid)throw httpError(401,'Email hoặc mật khẩu chưa đúng.');
-   const user={id:row.id,email:row.email,name:row.name};await clearSession(req,res,db,config);await issueSession(res,db,config,user);res.json({ok:true,user});return;
-  }
-  throw httpError(400,'Thao tác không hợp lệ.');
+  throw httpError(403,'Ứng dụng chỉ hỗ trợ đăng nhập bằng Google.');
  });
+ app.post('/api/auth/google/start',async(req,res)=>{await rateLimit(db,config,'google-login|'+req.ip,30,600000);res.json({url:await googleLogin.start(res)});});
+ app.get('/api/auth/google/callback',async(req,res)=>{await googleLogin.callback(req,res);res.redirect(303,'/');});
  // A personal recording workspace uses the account UUID; no shared shop membership.
  app.get('/api/recorder',async(req,res)=>{
   const user=await requireUser(req,db);
@@ -123,6 +108,6 @@ export async function createApp({db,config,fetchImpl=fetch}){
  });
  app.use('/api',(_req,res)=>res.status(404).json({error:'Không tìm thấy chức năng.'}));
  const dist=path.join(root,'dist');if(existsSync(dist)){app.use(express.static(dist,{dotfiles:'deny',index:false,maxAge:'1h',setHeaders:(res,file)=>{if(file.endsWith('.html'))res.setHeader('Cache-Control','no-store');}}));app.get('/{*path}',(req,res)=>{if(req.path.split('/').some(s=>s.startsWith('.'))){res.status(404).end();return;}res.set('Cache-Control','no-store').sendFile(path.join(dist,'index.html'));});}
- app.use((error,req,res,_next)=>{if(res.headersSent){res.destroy();return;}const status=error.status||error.statusCode||500;if(status>=500)console.error('Request failed:',error.code||error.message);res.status(status).json({error:status>=500?'Máy chủ chưa hoàn tất yêu cầu. Bản video trên thiết bị được giữ nguyên.':error.type==='entity.too.large'?'Tệp vượt giới hạn 32 MB.':error.message});});
+ app.use((error,req,res,_next)=>{if(res.headersSent){res.destroy();return;}const status=error.status||error.statusCode||500;if(status>=500)console.error('Request failed:',error.code||error.message);res.status(status).json({error:status>=500?'Máy chủ chưa hoàn tất yêu cầu. Bản video trên thiết bị được giữ nguyên.':error.type==='entity.too.large'?'Tệp vượt giới hạn 128 MB.':error.message});});
  return app;
 }

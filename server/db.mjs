@@ -7,6 +7,8 @@ export function createDb(config){const pool=mysql.createPool({...config.db,chars
 };}
 export async function migrate(db){
  const statements=[
+ `CREATE TABLE IF NOT EXISTS google_login_states (token CHAR(64) PRIMARY KEY,nonce VARCHAR(90) NOT NULL,verifier VARCHAR(128) NOT NULL,expires BIGINT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
  `CREATE TABLE IF NOT EXISTS users (id CHAR(36) PRIMARY KEY,email VARCHAR(190) NOT NULL UNIQUE,name VARCHAR(100) NOT NULL,password_hash VARCHAR(255) NOT NULL,created_at VARCHAR(30) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
  `CREATE TABLE IF NOT EXISTS sessions (token CHAR(64) PRIMARY KEY,user_id CHAR(36) NOT NULL,expires BIGINT NOT NULL,INDEX sessions_user(user_id),FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
  `CREATE TABLE IF NOT EXISTS shops (id CHAR(36) PRIMARY KEY,name VARCHAR(100) NOT NULL,creator CHAR(36) NOT NULL,created_at VARCHAR(30) NOT NULL,revision BIGINT NOT NULL DEFAULT 0,FOREIGN KEY(creator) REFERENCES users(id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
@@ -19,7 +21,7 @@ export async function migrate(db){
  `CREATE TABLE IF NOT EXISTS oauth_states (token CHAR(64) PRIMARY KEY,shop CHAR(36) NOT NULL,user_id CHAR(36) NOT NULL,expires BIGINT NOT NULL,FOREIGN KEY(shop) REFERENCES shops(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
  `CREATE TABLE IF NOT EXISTS rate_limits (id CHAR(64) PRIMARY KEY,hits INT NOT NULL,expires BIGINT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
  `CREATE TABLE IF NOT EXISTS schema_migrations (version INT PRIMARY KEY,applied_at VARCHAR(30) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
- ];for(const statement of statements)await db.query(statement);await db.query('INSERT IGNORE INTO schema_migrations(version,applied_at) VALUES(1,?)',[new Date().toISOString()]);
+ ];for(const statement of statements)await db.query(statement);await db.query(`CREATE TABLE IF NOT EXISTS google_accounts (subject VARCHAR(255) PRIMARY KEY,user_id CHAR(36) NOT NULL UNIQUE,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);await db.query('INSERT IGNORE INTO schema_migrations(version,applied_at) VALUES(1,?)',[new Date().toISOString()]);
  if(!await db.first('SELECT version FROM schema_migrations WHERE version=2')){const columns=await db.query("SHOW COLUMNS FROM videos LIKE 'sha256'");if(!columns.length)await db.query("ALTER TABLE videos ADD COLUMN sha256 CHAR(64) NOT NULL DEFAULT ''");await db.query('INSERT IGNORE INTO schema_migrations(version,applied_at) VALUES(2,?)',[new Date().toISOString()]);}
  if(!await db.first('SELECT version FROM schema_migrations WHERE version=3')){await db.query(`CREATE TABLE IF NOT EXISTS revenue_orders (shop CHAR(36) NOT NULL, id VARCHAR(50) NOT NULL, data LONGTEXT NOT NULL, updated_at VARCHAR(30) NOT NULL, PRIMARY KEY(shop,id), FOREIGN KEY(shop) REFERENCES shops(id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);await db.query('INSERT IGNORE INTO schema_migrations(version,applied_at) VALUES(3,?)',[new Date().toISOString()]);}
 }
