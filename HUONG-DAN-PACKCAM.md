@@ -6,7 +6,7 @@ Bản này mở trực tiếp bàn quay sau khi đăng nhập. Không cần exte
 
 1. Đăng nhập / tạo tài khoản.
 2. Vào Tài khoản, kết nối Google Drive của chính tài khoản đó. Ứng dụng tạo thư mục gốc riêng.
-3. Chọn 1080p hoặc 720p, bật micro nếu cần. Bấm Bắt đầu phiên quay một lần.
+3. Chọn 480p hoặc 720p, bật micro nếu cần. Bấm Bắt đầu phiên quay một lần.
 4. Đưa mã vận đơn (mã vạch hoặc QR chứa mã vận đơn) vào camera. Mã đọc ổn định sẽ bắt đầu video và phát thông báo.
 5. Đưa mã mới: hoàn tất video trước rồi bắt đầu video của mã mới. Quét lại mã đang quay không tách video.
 6. Kiện cuối cùng: bấm Kết thúc phiên & lưu.
@@ -24,7 +24,7 @@ Mỗi tài khoản có vùng video riêng theo user ID, độc lập các shop c
 
 ## Lưu tạm và giới hạn
 
-Video nén trực tiếp khi quay. 1080p mục tiêu 4 Mbps, 720p 2.4 Mbps; chất lượng thực tế tùy camera và trình duyệt. Tệp tối đa 128 MB mỗi video; khi quá giới hạn, giữ bản thiết bị để tải dự phòng. Máy chủ nhận tối đa hai upload đồng thời.
+Video nén trực tiếp khi quay. 480p mục tiêu 0.6 Mbps (~5 MB/phút), 720p 1 Mbps (~8 MB/phút); chất lượng thực tế tùy camera và trình duyệt. Tệp tối đa 128 MB mỗi video; khi quá giới hạn, giữ bản thiết bị để tải dự phòng. Máy chủ nhận tối đa hai upload đồng thời.
 
 Đoạn ghi được lưu IndexedDB từng giây. Chỉ xóa bản chờ sau khi Drive xác nhận nhận đủ byte. Mất mạng: giữ trang và thử đồng bộ lại. Nếu trang bị đóng/khóa màn hình, lần mở lại có thể khôi phục các đoạn đã ghi; cần xem lại video gián đoạn trước khi tải lên. Không bảo đảm khôi phục phần chưa kịp ghi xuống thiết bị.
 
