@@ -358,7 +358,7 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
     {error&&<div className="rec-alert" role="alert">{error}<button onClick={()=>setError('')}>×</button></div>}
 
     {tab==='camera'&&<>
-     <div className="rec-heading">
+     <div className="rec-heading rec-camera-heading">
       <h1>Quét mã · Đóng hàng · Tự lưu</h1>
       <p>Mỗi mã vận đơn 1 video riêng biệt · Tự động nén và tải lên Google Drive</p>
      </div>
@@ -383,32 +383,36 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
        <strong className="rec-current">{active||'— — —'}</strong>
        <p role="status">{message||'Quét mã vận đơn để tự bắt đầu ghi hình.'}</p>
        <div className="rec-success"><CheckCircle2 size={22}/><span>Giơ mã mới: lưu đơn cũ và bắt đầu đơn mới.</span></div>
-       <label>
-        Chất lượng video
-        <select value={quality} disabled={ready} onChange={e=>{
-         const q=e.target.value;
-         setQuality(q);
-         localStorage.setItem('packcam-quality',q);
-        }}>
-         <option value="1080">1080p · Full HD Siêu nét (Đọc rõ mã & chi tiết nhỏ)</option>
-         <option value="720">720p · HD Rõ nét (Nén cân bằng dung lượng)</option>
-         <option value="480">480p · Tiết kiệm (Dung lượng thấp)</option>
-        </select>
-       </label>
+       <div className="rec-panel-config">
+        <label>
+         Chất lượng video
+         <select value={quality} disabled={ready} onChange={e=>{
+          const q=e.target.value;
+          setQuality(q);
+          localStorage.setItem('packcam-quality',q);
+         }}>
+          <option value="1080">1080p · Full HD Siêu nét (Đọc rõ mã & chi tiết nhỏ)</option>
+          <option value="720">720p · HD Rõ nét (Nén cân bằng dung lượng)</option>
+          <option value="480">480p · Tiết kiệm (Dung lượng thấp)</option>
+         </select>
+        </label>
+        <label className="rec-checkbox">
+         <input type="checkbox" checked={mic} disabled={ready} onChange={e=>setMic(e.target.checked)}/> Thu âm micro
+        </label>
+       </div>
        <div className="rec-quality-note">
         <Sparkles size={16} style={{display:'inline',verticalAlign:'text-bottom',marginRight:6}}/>
-        Hệ thống tự động kích hoạt lấy nét liên tục và nén video H.264 trước khi tải lên Drive để giữ độ nét mà không tốn dung lượng.
+        Tự động lấy nét và nén video H.264 trước khi tải lên Drive để giữ độ nét.
        </div>
-       <label className="rec-checkbox">
-        <input type="checkbox" checked={mic} disabled={ready} onChange={e=>setMic(e.target.checked)}/> Thu âm micro
-       </label>
-       <p className="rec-note">Giữ trang mở khi quay. Mã đang quay không tạo video mới khi quét lại. Tiếng thông báo tùy âm lượng thiết bị.</p>
-       <button className="rec-secondary" onClick={()=>{feedback.current.prime().then(()=>{feedback.current.success();feedback.current.speak('Bắt đầu quay.');});}}>
-        Nghe thử thông báo
-       </button>
-       <button className="rec-secondary" onClick={()=>setTab('videos')}>
-        <CloudUpload size={18}/> {pending.length} video trên thiết bị {sending?'· Đang tải':''}
-       </button>
+       <p className="rec-note">Giữ trang mở khi quay. Mã đang quay không tạo video mới khi quét lại.</p>
+       <div className="rec-panel-actions">
+        <button className="rec-secondary" onClick={()=>{feedback.current.prime().then(()=>{feedback.current.success();feedback.current.speak('Bắt đầu quay.');});}}>
+         Nghe thử loa
+        </button>
+        <button className="rec-secondary" onClick={()=>setTab('videos')}>
+         <CloudUpload size={18}/> {pending.length} video máy {sending?'· Đang tải':''}
+        </button>
+       </div>
       </aside>
      </div>
     </>}
@@ -547,7 +551,7 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
 
      {adminMsg&&<div className="rec-folder-btn" style={{background:'#eff6ff',borderColor:'#bfdbfe',color:'#1e40af',width:'100%',textAlign:'left',marginBottom:16}}>{adminMsg}</div>}
 
-     {adminStats&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:10,marginBottom:20}}>
+     {adminStats&&<div className="rec-admin-stats" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:10,marginBottom:20}}>
       <div style={{background:'#f8fafc',padding:14,borderRadius:10,border:'1px solid #e2e8f0'}}>
        <div style={{fontSize:12,color:'#64748b'}}>Tổng thành viên</div>
        <div style={{fontSize:22,fontWeight:700,color:'#0f172a'}}>{adminStats.totalUsers}</div>
@@ -570,8 +574,8 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
       <input type="search" placeholder="Tìm thành viên theo tên hoặc email..." value={adminSearch} onChange={e=>setAdminSearch(e.target.value)} style={{width:'100%',padding:'10px 14px',borderRadius:8,border:'1px solid #cbd5e1',fontSize:14}}/>
      </div>
 
-     <div style={{overflowX:'auto',border:'1px solid #e2e8f0',borderRadius:10}}>
-      <table style={{width:'100%',borderCollapse:'collapse',textAlign:'left',fontSize:14}}>
+     <div className="rec-admin-table-wrap" style={{overflowX:'auto',border:'1px solid #e2e8f0',borderRadius:10}}>
+      <table className="rec-admin-table" style={{width:'100%',borderCollapse:'collapse',textAlign:'left',fontSize:14}}>
        <thead>
         <tr style={{background:'#f8fafc',borderBottom:'1px solid #e2e8f0',color:'#475569'}}>
          <th style={{padding:'12px 14px'}}>Thành viên</th>
