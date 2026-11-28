@@ -36,7 +36,15 @@ export async function compressVideoIfNeeded(config,video,db){
 export function encryptConfig(value,secret){const key=createHash('sha256').update('shopflow-drive|'+secret).digest(),iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv),data=Buffer.concat([cipher.update(JSON.stringify(value),'utf8'),cipher.final()]);return [iv,cipher.getAuthTag(),data].map(b=>b.toString('base64url')).join('.');}
 export function decryptConfig(value,secret){const [iv,tag,data]=value.split('.').map(v=>Buffer.from(v,'base64url')),key=createHash('sha256').update('shopflow-drive|'+secret).digest(),cipher=createDecipheriv('aes-256-gcm',key,iv);cipher.setAuthTag(tag);return JSON.parse(Buffer.concat([cipher.update(data),cipher.final()]).toString('utf8'));}
 export function createDrive({db,config,fetchImpl=fetch}){
- const redirect=config.origin+'/api/drive/callback',jsonHeaders={'Content-Type':'application/json'};
+ function getRedirect(req){
+  if(req&&typeof req.get==='function'){
+   const host=req.get('x-forwarded-host')||req.get('host');
+   const proto=req.get('x-forwarded-proto')||(req.secure?'https':'http');
+   if(host)return `${proto}://${host}/api/drive/callback`;
+  }
+  return (config?.origin||'').replace(/\/+$/,'')+'/api/drive/callback';
+ }
+ const jsonHeaders={'Content-Type':'application/json'};
  async function google(token,url,init={}){const headers=new Headers(init.headers);headers.set('Authorization','Bearer '+token);const result=await fetchImpl(url,{...init,headers,...(init.body&&typeof init.body!=='string'&&!(init.body instanceof URLSearchParams)?{duplex:'half'}:{}),signal:AbortSignal.timeout(120000)});if(!result.ok)throw httpError(502,'Google Drive chưa hoàn tất yêu cầu ('+result.status+'). Kiểm tra kết nối và dung lượng.');return result;}
  async function connection(shop){const row=await db.first('SELECT data FROM integrations WHERE shop=?',[shop]);if(!row)throw httpError(400,'Chủ shop cần kết nối Google Drive trước.');const data=decryptConfig(row.data,config.secret);const r=await fetchImpl('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id:config.googleId,client_secret:config.googleSecret,refresh_token:data.refreshToken,grant_type:'refresh_token'}),signal:AbortSignal.timeout(30000)}),j=await r.json();if(!r.ok||!j.access_token)throw httpError(400,'Kết nối Google Drive hết hiệu lực. Chủ shop hãy kết nối lại.');return {token:j.access_token,data};}
  async function info(shop){const row=await db.first('SELECT data FROM integrations WHERE shop=?',[shop]);if(!row)return null;const data=decryptConfig(row.data,config.secret);return {folder:'https://drive.google.com/drive/folders/'+data.root};}
@@ -48,8 +56,9 @@ export function createDrive({db,config,fetchImpl=fetch}){
   // Existing video IDs remain accessible; only future uploads change parent.
   await db.query('UPDATE integrations SET data=? WHERE shop=?',[encryptConfig({...data,root:id},config.secret),shop]);return {ok:true,folder:'https://drive.google.com/drive/folders/'+id};
  }
- async function connect(a){if(!config.googleId||!config.googleSecret)throw httpError(400,'Chưa cấu hình Google OAuth cho tên miền này.');const state=randomBytes(32).toString('base64url');await db.query('INSERT INTO oauth_states(token,shop,user_id,expires) VALUES(?,?,?,?)',[digest(state),a.shop,a.user.id,Date.now()+600000]);return 'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:config.googleId,redirect_uri:redirect,response_type:'code',scope:'https://www.googleapis.com/auth/drive.file',access_type:'offline',prompt:'consent',state});}
- async function callback(query,user){
+ async function connect(a,req){if(!config.googleId||!config.googleSecret)throw httpError(400,'Chưa cấu hình Google OAuth cho tên miền này.');const redirect=getRedirect(req);const state=randomBytes(32).toString('base64url');await db.query('INSERT INTO oauth_states(token,shop,user_id,expires) VALUES(?,?,?,?)',[digest(state),a.shop,a.user.id,Date.now()+600000]);return 'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:config.googleId,redirect_uri:redirect,response_type:'code',scope:'https://www.googleapis.com/auth/drive.file',access_type:'offline',prompt:'consent',state});}
+ async function callback(query,user,req){
+  const redirect=getRedirect(req);
   const state=await db.transaction(async tx=>{const s=await tx.first('SELECT * FROM oauth_states WHERE token=? AND user_id=? AND expires>? FOR UPDATE',[digest(String(query.state||'')),user.id,Date.now()]);if(!s)throw httpError(403,'Phiên kết nối đã hết hạn hoặc đã dùng.');await tx.query('DELETE FROM oauth_states WHERE token=?',[s.token]);const member=await tx.first("SELECT role FROM members WHERE shop=? AND user_id=? AND role='owner'",[s.shop,user.id]);if(!member)throw httpError(403,'Chỉ chủ shop được kết nối Drive.');return s;});
   if(query.error)throw httpError(400,'Bạn chưa cấp quyền Google Drive.');const r=await fetchImpl('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({client_id:config.googleId,client_secret:config.googleSecret,code:String(query.code||''),grant_type:'authorization_code',redirect_uri:redirect}),signal:AbortSignal.timeout(30000)}),tokens=await r.json();if(!r.ok||!tokens.refresh_token)throw httpError(400,'Google chưa cấp quyền dài hạn. Hãy kết nối lại.');
   const profile=await (await google(tokens.access_token,'https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress)')).json();if(!profile.user?.permissionId)throw httpError(400,'Chưa xác minh được tài khoản Drive.');const old=await db.first('SELECT data FROM integrations WHERE shop=?',[state.shop]);let parent;

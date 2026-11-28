@@ -3,8 +3,18 @@ import {parse,serialize} from 'cookie';
 import {OAuth2Client} from 'google-auth-library';
 import {digest,httpError,issueSession,clearSession} from './security.mjs';
 export function createGoogleLogin({db,config,fetchImpl=fetch,verifyToken}){
- const redirect=config.origin+'/api/auth/google/callback',client=new OAuth2Client(config.googleId),cookieOptions={httpOnly:true,secure:new URL(config.origin).protocol==='https:',sameSite:'lax',path:'/api/auth/google/callback'};
- async function start(res){
+ function getRedirect(req){
+  if(req&&typeof req.get==='function'){
+   const host=req.get('x-forwarded-host')||req.get('host');
+   const proto=req.get('x-forwarded-proto')||(req.secure?'https':'http');
+   if(host)return `${proto}://${host}/api/auth/google/callback`;
+  }
+  return (config?.origin||'').replace(/\/+$/,'')+'/api/auth/google/callback';
+ }
+ const client=new OAuth2Client(config.googleId),cookieOptions={httpOnly:true,secure:new URL(config.origin).protocol==='https:',sameSite:'lax',path:'/api/auth/google/callback'};
+ async function start(reqOrRes,maybeRes){
+  const res=maybeRes||reqOrRes,req=maybeRes?reqOrRes:null;
+  const redirect=getRedirect(req);
   if(!config.googleId||!config.googleSecret)throw httpError(400,'Chưa cấu hình Google. Thêm Client ID và Client Secret vào máy chủ trước.');
   const state=randomBytes(32).toString('base64url'),nonce=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url');
   await db.query('DELETE FROM google_login_states WHERE expires<?',[Date.now()]);
@@ -13,6 +23,7 @@ export function createGoogleLogin({db,config,fetchImpl=fetch,verifyToken}){
   return 'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:config.googleId,redirect_uri:redirect,response_type:'code',scope:'openid email profile',state,nonce,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'});
  }
  async function callback(req,res){
+  const redirect=getRedirect(req);
   const state=String(req.query.state||''),cookie=parse(req.headers.cookie||'').packcam_google_state;
   if(!cookie||!state||digest(state)!==digest(cookie))throw httpError(403,'Phiên đăng nhập không khớp. Hãy bấm Đăng nhập Google lại.');
   res.setHeader('Set-Cookie',serialize('packcam_google_state','',{...cookieOptions,maxAge:0}));

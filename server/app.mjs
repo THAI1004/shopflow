@@ -20,7 +20,7 @@ export async function createApp({db,config,fetchImpl=fetch}){
   const b=req.body||{};if(b.action==='logout'){await clearSession(req,res,db,config);res.json({ok:true});return;}
   throw httpError(403,'Ứng dụng chỉ hỗ trợ đăng nhập bằng Google.');
  });
- app.post('/api/auth/google/start',async(req,res)=>{await rateLimit(db,config,'google-login|'+req.ip,30,600000);res.json({url:await googleLogin.start(res)});});
+ app.post('/api/auth/google/start',async(req,res)=>{await rateLimit(db,config,'google-login|'+req.ip,30,600000);res.json({url:await googleLogin.start(req,res)});});
  app.get('/api/auth/google/callback',async(req,res)=>{await googleLogin.callback(req,res);res.redirect(303,'/');});
  // A personal recording workspace uses the account UUID; no shared shop membership.
  app.get('/api/recorder',async(req,res)=>{
@@ -137,8 +137,8 @@ export async function createApp({db,config,fetchImpl=fetch}){
   await acknowledge();
  });
  app.get('/api/video',async(req,res)=>{const a=await shopAccess(req,db),v=await db.first('SELECT * FROM videos WHERE shop=? AND id=?',[a.shop,String(req.query.id||'')]);if(!v)throw httpError(404,'Không tìm thấy video.');if(v.drive_status==='expired')throw httpError(410,'Video đã hết hạn lưu.');if(v.drive_status==='saved'&&v.drive_id){await drive.stream(req,res,a.shop,v);return;}await streamVideo(req,res,config,v);});
- app.post('/api/drive',async(req,res)=>{const b=req.body||{},a=await shopAccess(req,db,b.action!=='sync');if(b.action==='connect'){res.json({url:await drive.connect(a)});return;}if(b.action==='folder'){res.json(await drive.setFolder(a.shop,b.link));return;}if(b.action==='sync'){res.json(await drive.sync(a.shop,String(b.id||'')));return;}if(b.action==='cleanup'){res.json({ok:true,count:await drive.cleanup(a.shop,a.user.email)});return;}throw httpError(400,'Thao tác không hợp lệ.');});
- app.get('/api/drive/callback',async(req,res)=>{const user=await requireUser(req,db);await drive.callback(req.query,user);res.redirect(303,'/?drive=connected');});
+ app.post('/api/drive',async(req,res)=>{const b=req.body||{},a=await shopAccess(req,db,b.action!=='sync');if(b.action==='connect'){res.json({url:await drive.connect(a,req)});return;}if(b.action==='folder'){res.json(await drive.setFolder(a.shop,b.link));return;}if(b.action==='sync'){res.json(await drive.sync(a.shop,String(b.id||'')));return;}if(b.action==='cleanup'){res.json({ok:true,count:await drive.cleanup(a.shop,a.user.email)});return;}throw httpError(400,'Thao tác không hợp lệ.');});
+ app.get('/api/drive/callback',async(req,res)=>{const user=await requireUser(req,db);await drive.callback(req.query,user,req);res.redirect(303,'/?drive=connected');});
  app.get('/api/events',async(req,res)=>{
   const a=await shopAccess(req,db);if((streams.get(a.user.id)||0)>=6)throw httpError(429,'Đã mở quá nhiều màn hình cập nhật.');streams.set(a.user.id,(streams.get(a.user.id)||0)+1);res.set({'Content-Type':'text/event-stream','Cache-Control':'no-store','Connection':'keep-alive','X-Accel-Buffering':'no'});res.flushHeaders();let last='';let alive=true;let running=false;
   const tick=async()=>{if(!alive||running)return;running=true;try{const member=await db.first('SELECT s.revision FROM shops s JOIN members m ON s.id=m.shop WHERE m.user_id=? AND s.id=?',[a.user.id,a.shop]);if(!member){res.end();return;}if(String(member.revision)!==last){last=String(member.revision);res.write('data: '+JSON.stringify({revision:last})+'\n\n');}else res.write(': heartbeat\n\n');}catch{res.end();}finally{running=false;}};
