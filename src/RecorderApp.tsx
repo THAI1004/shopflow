@@ -38,7 +38,7 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
  const [seconds,setSeconds]=useState(0);
  const [message,setMessage]=useState('');
  const [error,setError]=useState('');
- const [quality,setQuality]=useState(()=>localStorage.getItem('packcam-quality')||'1080');
+ const [quality,setQuality]=useState(()=>localStorage.getItem('packcam-quality')||'720');
  const [mic,setMic]=useState(true);
  const [saved,setSaved]=useState<Saved[]>([]);
  const [pending,setPending]=useState<Clip[]>([]);
@@ -117,6 +117,7 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
      continue;
     }
     try{
+     if(alive.current)setMessage(`Đang tải Drive đơn ${clip.order} (${(clip.blob.size/1048576).toFixed(1)} MB)...`);
      await api('/api/recorder',{code:clip.order});
      const query=new URLSearchParams({shop:user.id,order:clip.order,upload:clip.id,duration:String(Math.round(clip.duration)),recordedAt:clip.at,audio:clip.audio?'1':'0'});
      const r=await fetch('/api/video?'+query,{method:'POST',headers:{'Content-Type':clip.mime},body:clip.blob});
@@ -124,8 +125,10 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
      let receipt:any={};
      try{receipt=text?JSON.parse(text):{};}catch{throw Error(r.status===504?'Máy chủ timeout khi tải video. Hãy thử lại.':`Lỗi tải video (${r.status})`);}
      if(!r.ok||receipt.id!==clip.id||!receipt.ok)throw Error(receipt.error||'Máy chủ chưa xác nhận video.');
+     if(alive.current)setMessage(`Đang lưu Google Drive đơn ${clip.order}...`);
      await post({action:'sync',id:clip.id});
      await queueDelete(clip.id,user.id);
+     if(alive.current)setMessage(`✓ Đã lưu Google Drive: ${clip.order}`);
     }catch(e:any){
      if(alive.current)setError('Video '+clip.order+' vẫn được giữ trên thiết bị. '+e.message);
      break;
@@ -189,8 +192,9 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
   await queuePut(clip);
   const parts:Blob[]=[];
   let writes=Promise.resolve(),chunk=0,failed:unknown;
-  const bitrate=quality==='1080'?2800000:quality==='720'?1800000:800000;
-  const r=new MediaRecorder(stream.current,{mimeType,videoBitsPerSecond:bitrate,audioBitsPerSecond:64000});
+  const bitrate=quality==='1080'?1000000:quality==='720'?600000:300000;
+  const audioBitrate=quality==='480'?24000:32000;
+  const r=new MediaRecorder(stream.current,{mimeType,videoBitsPerSecond:bitrate,audioBitsPerSecond:audioBitrate});
   let resolveSave:()=>void,rejectSave:(e:unknown)=>void;
   (r as any).saved=new Promise<void>((res,rej)=>{resolveSave=res;rejectSave=rej;});
   (r as any).saved.catch(()=>{});
@@ -212,7 +216,7 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
     setPending(await queueList(user.id));
     feedback.current.success();
     feedback.current.speak('Kết thúc quay.');
-    setMessage('Đã lưu trên thiết bị: '+code);
+    setMessage('✓ Đã lưu đơn '+code+' · Đang tự động tải Drive...');
     resolveSave!();
     if(!failed)void upload();
    }catch(e){
@@ -260,9 +264,10 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
    if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error('Cần mở bằng HTTPS trên trình duyệt hỗ trợ camera.');
    const idealWidth=quality==='1080'?1920:quality==='720'?1280:854;
    const idealHeight=quality==='1080'?1080:quality==='720'?720:480;
+   const idealFps=quality==='480'?20:24;
    const media=await navigator.mediaDevices.getUserMedia({
-    video:{facingMode:{ideal:'environment'},width:{ideal:idealWidth},height:{ideal:idealHeight},frameRate:{ideal:24,max:30}},
-    audio:mic?{echoCancellation:true,noiseSuppression:true}:false
+    video:{facingMode:{ideal:'environment'},width:{ideal:idealWidth},height:{ideal:idealHeight},frameRate:{ideal:idealFps,max:30}},
+    audio:mic?{echoCancellation:true,noiseSuppression:true,channelCount:1}:false
    });
    stream.current=media;
    if(player.current){player.current.srcObject=media;await player.current.play();}
@@ -298,18 +303,56 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
  }
 
 
- async function deleteLocal(c:Clip){
-  if(!window.confirm(`Xóa video đơn ${c.order}? Video quay nhầm này sẽ được xóa khỏi thiết bị.`))return;
-  await queueDelete(c.id,user.id);
+ async function finishCurrent(){
+  if(!session.current)return;
+  const code=session.current.order;
+  setMessage('Đang lưu đơn '+code+' & đồng bộ Drive...');
+  await finish();
+ }
+
+ async function cancelCurrent(){
+  if(!session.current)return;
+  const code=session.current.order;
+  if(!window.confirm(`Hủy quay đơn ${code}? Video đang quay sẽ bị hủy và không lưu lên Drive.`))return;
+  const r=recorder.current,clip=session.current;
+  session.current=null;
+  setActive('');
+  setSeconds(0);
+  if(r&&r.state==='recording'){
+   r.ondataavailable=null;
+   r.onstop=null;
+   r.stop();
+  }
+  if(clip){
+   await queueDelete(clip.id,user.id);
+  }
   setPending(await queueList(user.id));
-  setMessage('Đã xóa video '+c.order);
+  setMessage('Đã hủy đoạn quay của đơn '+code);
+  feedback.current.speak('Đã hủy quay đơn.');
+ }
+
+ async function deleteLocal(c:Clip){
+  if(!window.confirm(`Xóa video của đơn ${c.order}? Video quay nhầm này sẽ được xóa khỏi thiết bị.`))return;
+  setPending(prev=>prev.filter(item=>item.id!==c.id));
+  try{
+   await queueDelete(c.id,user.id);
+   setMessage('✓ Đã xóa video quay nhầm '+c.order);
+  }catch(e:any){
+   setPending(await queueList(user.id));
+   throw e;
+  }
  }
 
  async function deleteSaved(v:Saved){
-  if(!window.confirm(`Xóa video đơn ${v.order_id} khỏi hệ thống?`))return;
-  await api('/api/recorder?id='+encodeURIComponent(v.id),undefined,'DELETE');
-  await refresh();
-  setMessage('Đã xóa video '+v.order_id);
+  if(!window.confirm(`Xóa video đơn ${v.order_id}? Video sẽ bị xóa vĩnh viễn khỏi hệ thống và Google Drive.`))return;
+  setSaved(prev=>prev.filter(item=>item.id!==v.id));
+  try{
+   await api('/api/recorder',{action:'delete',id:v.id});
+   setMessage('✓ Đã xóa video '+v.order_id);
+  }catch(e:any){
+   await refresh();
+   throw e;
+  }
  }
 
  async function action(fn:()=>Promise<unknown>){setError('');try{await fn();}catch(e:any){setError(e.message);}}
@@ -395,13 +438,46 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
         {active||'Đưa mã vạch / QR vào camera'}
         {active&&<b>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</b>}
        </div>}
-       {ready&&<button className="rec-stop" onClick={()=>action(stop)}><Square size={17}/> Kết thúc phiên & lưu</button>}
+       {ready&&(
+        <div className="rec-camera-actions">
+         {active?(
+          <>
+           <button className="rec-finish-btn" onClick={()=>action(finishCurrent)} title="Hoàn tất đơn này, tự lưu và đồng bộ ngay lên Google Drive">
+            <CheckCircle2 size={18}/> Hoàn tất đơn & Tải Drive
+           </button>
+           <button className="rec-cancel-btn" onClick={()=>action(cancelCurrent)} title="Hủy đoạn quay này">
+            <Trash2 size={15}/> Hủy
+           </button>
+           <button className="rec-close-cam-btn" onClick={()=>action(stop)} title="Tắt camera">
+            <Square size={15}/> Đóng
+           </button>
+          </>
+         ):(
+          <button className="rec-stop" onClick={()=>action(stop)}>
+           <Square size={16}/> Đóng camera
+          </button>
+         )}
+        </div>
+       )}
       </section>
       <aside className="rec-panel">
        <h2>{active?'Đang quay đơn hàng':'Sẵn sàng cho kiện tiếp theo'}</h2>
        <strong className="rec-current">{active||'— — —'}</strong>
+       {active&&<div style={{fontSize:15,fontWeight:700,color:'var(--rec-primary)',background:'#eff6ff',padding:'6px 12px',borderRadius:8,display:'inline-block'}}>
+        Thời gian: {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')} · Nén tối ưu ~4 MB/phút
+       </div>}
        <p role="status">{message||'Quét mã vận đơn để tự bắt đầu ghi hình.'}</p>
-       <div className="rec-success"><CheckCircle2 size={22}/><span>Giơ mã mới: lưu đơn cũ và bắt đầu đơn mới.</span></div>
+       {active&&(
+        <div style={{display:'flex',gap:8,margin:'4px 0',flexWrap:'wrap'}}>
+         <button className="rec-finish-btn" onClick={()=>action(finishCurrent)} style={{flex:'2 1 180px'}}>
+          <CheckCircle2 size={18}/> Hoàn tất đơn & Tải Drive
+         </button>
+         <button className="rec-cancel-btn" onClick={()=>action(cancelCurrent)} style={{flex:'1 1 80px'}}>
+          <Trash2 size={15}/> Hủy quay
+         </button>
+        </div>
+       )}
+       <div className="rec-success"><CheckCircle2 size={22}/><span>Giơ mã mới: tự lưu đơn cũ và bắt đầu đơn mới.</span></div>
        <label>
          Chất lượng video
          <select value={quality} disabled={ready} onChange={e=>{
@@ -409,9 +485,9 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
           setQuality(q);
           localStorage.setItem('packcam-quality',q);
          }}>
-          <option value="1080">1080p · Full HD Siêu nét (Đọc rõ mã & chi tiết nhỏ)</option>
-          <option value="720">720p · HD Rõ nét (Nén cân bằng dung lượng)</option>
-          <option value="480">480p · Tiết kiệm (Dung lượng thấp)</option>
+          <option value="720">720p · HD Rõ nét (Khuyên dùng · ~4 MB/phút · Tải siêu nhanh)</option>
+          <option value="480">480p · Tiết kiệm (Dung lượng nhẹ · ~2 MB/phút)</option>
+          <option value="1080">1080p · Full HD (Chi tiết cao · ~7 MB/phút)</option>
          </select>
         </label>
         <label className="rec-checkbox">
@@ -520,7 +596,7 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
             <a className="rec-download-btn" href={URL.createObjectURL(c.blob)} download={c.order+(c.mime==='video/mp4'?'.mp4':'.webm')}>
              <Download size={15}/> Tải
             </a>
-            <button className="rec-delete-btn" onClick={()=>deleteLocal(c)} title="Xóa video quay nhầm">
+            <button className="rec-delete-btn" onClick={()=>action(()=>deleteLocal(c))} title="Xóa video quay nhầm">
              <Trash2 size={15}/> Xóa
             </button>
            </div>
@@ -541,7 +617,7 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
             <a className="rec-download-btn" href={'/api/video?'+new URLSearchParams({shop:user.id,id:v.id})} download={v.order_id+(v.mime==='video/mp4'?'.mp4':'.webm')}>
              <Download size={15}/> Tải
             </a>
-            <button className="rec-delete-btn" onClick={()=>deleteSaved(v)} title="Xóa video này">
+            <button className="rec-delete-btn" onClick={()=>action(()=>deleteSaved(v))} title="Xóa video này">
              <Trash2 size={15}/> Xóa
             </button>
            </div>

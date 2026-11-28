@@ -225,6 +225,68 @@ html, body {
   background: #e2e8f0;
   color: #0f172a;
 }
+.rec-camera-actions {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  z-index: 10;
+}
+.rec-finish-btn {
+  flex: 2;
+  background: #16a34a !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(22, 163, 74, 0.4) !important;
+  font-weight: 700;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  border: none;
+  cursor: pointer;
+}
+.rec-finish-btn:hover:not(:disabled) {
+  background: #15803d !important;
+}
+.rec-cancel-btn {
+  flex: 1;
+  background: #fee2e2 !important;
+  color: #dc2626 !important;
+  border: 1px solid #fca5a5 !important;
+  min-height: 44px;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.rec-cancel-btn:hover:not(:disabled) {
+  background: #fecaca !important;
+}
+.rec-close-cam-btn {
+  background: rgba(15, 23, 42, 0.75) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.rec-close-cam-btn:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.9) !important;
+}
 .rec-app .rec-stop {
   position: absolute;
   bottom: 16px;
@@ -831,6 +893,22 @@ html, body {
     min-height: 40px;
     padding: 8px 18px;
     font-size: 13px;
+  }
+  .rec-camera-actions {
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    gap: 6px;
+  }
+  .rec-finish-btn {
+    min-height: 40px;
+    font-size: 13px;
+    padding: 0 10px;
+  }
+  .rec-cancel-btn, .rec-close-cam-btn {
+    min-height: 40px;
+    font-size: 12px;
+    padding: 0 8px;
   }
   .rec-app .rec-stop {
     bottom: 10px;
