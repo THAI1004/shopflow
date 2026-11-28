@@ -678,6 +678,20 @@ html, body {
 .rec-download-btn:hover {
   background: #e2e8f0 !important;
 }
+.rec-delete-btn {
+  background: #fef2f2 !important;
+  color: #dc2626 !important;
+  border: 1px solid #fecaca !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-shadow: none !important;
+}
+.rec-delete-btn:hover {
+  background: #fee2e2 !important;
+  color: #b91c1c !important;
+}
 
 /* Settings View */
 .rec-settings {

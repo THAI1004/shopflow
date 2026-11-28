@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Camera,Video,Settings,CheckCircle2,Square,LogOut,CloudUpload,Folder,FolderOpen,ArrowLeft,ChevronRight,Search,Play,Download,Sparkles,ShieldCheck,RefreshCw} from 'lucide-react';
+import {Camera,Video,Settings,CheckCircle2,Square,LogOut,CloudUpload,Folder,FolderOpen,ArrowLeft,ChevronRight,Search,Play,Download,Sparkles,ShieldCheck,RefreshCw,Trash2} from 'lucide-react';
 import {scanVideo} from '../lib/decoder';
 import {createParcelFeedback} from '../lib/parcel-feedback.mjs';
 import {parcelCode,recordingDay} from '../lib/parcel.mjs';
@@ -8,9 +8,11 @@ import './recorder.css';
 
 type Saved={id:string;order_id:string;recorded_at:string;duration:number;bytes:number;mime:string;drive_status:string};
 
-async function api(url:string,body?:unknown){
- const r=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:undefined);
- const j=await r.json();
+async function api(url:string,body?:unknown,method?:string){
+ const r=await fetch(url,body?{method:method||'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:method?{method}:undefined);
+ const text=await r.text();
+ let j:any={};
+ try{j=text?JSON.parse(text):{};}catch{throw Error(r.status===504||r.status===502?'Máy chủ phản hồi quá thời gian (Timeout). Hãy thử lại.':`Lỗi phản hồi máy chủ (${r.status}).`);}
  if(!r.ok)throw Error(j.error||'Chưa kết nối được máy chủ.');
  return j;
 }
@@ -118,7 +120,9 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
      await api('/api/recorder',{code:clip.order});
      const query=new URLSearchParams({shop:user.id,order:clip.order,upload:clip.id,duration:String(Math.round(clip.duration)),recordedAt:clip.at,audio:clip.audio?'1':'0'});
      const r=await fetch('/api/video?'+query,{method:'POST',headers:{'Content-Type':clip.mime},body:clip.blob});
-     const receipt=await r.json();
+     const text=await r.text();
+     let receipt:any={};
+     try{receipt=text?JSON.parse(text):{};}catch{throw Error(r.status===504?'Máy chủ timeout khi tải video. Hãy thử lại.':`Lỗi tải video (${r.status})`);}
      if(!r.ok||receipt.id!==clip.id||!receipt.ok)throw Error(receipt.error||'Máy chủ chưa xác nhận video.');
      await post({action:'sync',id:clip.id});
      await queueDelete(clip.id,user.id);
@@ -291,6 +295,21 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
    setReady(false);
    wake.current?.release();
   }
+ }
+
+
+ async function deleteLocal(c:Clip){
+  if(!window.confirm(`Xóa video đơn ${c.order}? Video quay nhầm này sẽ được xóa khỏi thiết bị.`))return;
+  await queueDelete(c.id,user.id);
+  setPending(await queueList(user.id));
+  setMessage('Đã xóa video '+c.order);
+ }
+
+ async function deleteSaved(v:Saved){
+  if(!window.confirm(`Xóa video đơn ${v.order_id} khỏi hệ thống?`))return;
+  await api('/api/recorder?id='+encodeURIComponent(v.id),undefined,'DELETE');
+  await refresh();
+  setMessage('Đã xóa video '+v.order_id);
  }
 
  async function action(fn:()=>Promise<unknown>){setError('');try{await fn();}catch(e:any){setError(e.message);}}
@@ -501,6 +520,9 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
             <a className="rec-download-btn" href={URL.createObjectURL(c.blob)} download={c.order+(c.mime==='video/mp4'?'.mp4':'.webm')}>
              <Download size={15}/> Tải
             </a>
+            <button className="rec-delete-btn" onClick={()=>deleteLocal(c)} title="Xóa video quay nhầm">
+             <Trash2 size={15}/> Xóa
+            </button>
            </div>
            {c.interrupted&&<button onClick={()=>action(async()=>{await queuePut({...c,interrupted:false});await upload();})}>Giữ đoạn này & tải lên</button>}
           </article>
@@ -519,6 +541,9 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
             <a className="rec-download-btn" href={'/api/video?'+new URLSearchParams({shop:user.id,id:v.id})} download={v.order_id+(v.mime==='video/mp4'?'.mp4':'.webm')}>
              <Download size={15}/> Tải
             </a>
+            <button className="rec-delete-btn" onClick={()=>deleteSaved(v)} title="Xóa video này">
+             <Trash2 size={15}/> Xóa
+            </button>
            </div>
           </article>
          ))}

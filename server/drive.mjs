@@ -3,34 +3,6 @@ import {execFile} from 'node:child_process';import {promisify} from 'node:util';
 import {digest,httpError} from './security.mjs';import {videoPath,removeVideo} from './storage.mjs';import {recordEvent,bump} from './domain.mjs';import {day} from '../lib/orders.mjs';
 const execFileAsync=promisify(execFile);
 export async function compressVideoIfNeeded(config,video,db){
- try{
-  const original=videoPath(config,video.file_key);
-  if(!existsSync(original))return video;
-  const originalSize=statSync(original).size;
-  if(originalSize<1048576)return video;
-  const tmpOut=original+'.opt.mp4';
-  try{
-   await execFileAsync('ffmpeg',[
-    '-y','-i',original,
-    '-c:v','libx264','-crf','26','-preset','fast',
-    '-pix_fmt','yuv420p','-c:a','aac','-b:a','64k',
-    '-movflags','+faststart',tmpOut
-   ],{timeout:90000});
-   if(existsSync(tmpOut)){
-    const newSize=statSync(tmpOut).size;
-    if(newSize>1000&&newSize<originalSize*0.95){
-     unlinkSync(original);
-     renameSync(tmpOut,original);
-     await db.query('UPDATE videos SET bytes=?,mime=? WHERE id=?',[newSize,'video/mp4',video.id]);
-     return {...video,bytes:newSize,mime:'video/mp4'};
-    }else{
-     unlinkSync(tmpOut);
-    }
-   }
-  }catch{
-   try{if(existsSync(tmpOut))unlinkSync(tmpOut);}catch{}
-  }
- }catch{}
  return video;
 }
 export function encryptConfig(value,secret){const key=createHash('sha256').update('shopflow-drive|'+secret).digest(),iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv),data=Buffer.concat([cipher.update(JSON.stringify(value),'utf8'),cipher.final()]);return [iv,cipher.getAuthTag(),data].map(b=>b.toString('base64url')).join('.');}
@@ -84,5 +56,14 @@ export function createDrive({db,config,fetchImpl=fetch}){
   for(const v of rows){if(v.drive_id){const r=await fetchImpl('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(v.drive_id)+'?fields=id,appProperties',{headers:{Authorization:'Bearer '+token}});if(r.status!==404){if(!r.ok)throw httpError(502,'Chưa kiểm tra được tệp Drive hết hạn.');const j=await r.json();if(j.appProperties?.shopflowShop!==shop||j.appProperties?.shopflowVideo!==v.id)throw httpError(403,'Tệp Drive không khớp bản ghi ShopFlow.');await google(token,'https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(v.drive_id),{method:'PATCH',headers:jsonHeaders,body:JSON.stringify({trashed:true})});}}
    await removeVideo(config,v.file_key);await db.transaction(async tx=>{await tx.query("UPDATE videos SET drive_status='expired' WHERE shop=? AND id=?",[shop,v.id]);await recordEvent(tx,shop,actor,v.order_id,'Dọn video quá 30 ngày');await bump(tx,shop);});count++;}return count;
  }
- return {connect,callback,sync,stream,cleanup,info,setFolder};
+ async function remove(shop,driveId){
+  try{
+   const {token}=await connection(shop);
+   await fetchImpl('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(driveId),{
+    method:'DELETE',
+    headers:{Authorization:'Bearer '+token}
+   });
+  }catch{}
+ }
+ return {connect,callback,sync,stream,cleanup,info,setFolder,remove};
 }

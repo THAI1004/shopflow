@@ -36,6 +36,18 @@ export async function createApp({db,config,fetchImpl=fetch}){
   await db.query('INSERT IGNORE INTO orders(shop,id,data,updated_at) VALUES(?,?,?,?)',[user.id,code,JSON.stringify({id:code,tracking:code,status:'pending',items:[],recordingOnly:true}),now()]);
   res.json({ok:true,code});
  });
+ app.delete('/api/recorder',async(req,res)=>{
+  const user=await requireUser(req,db),videoId=String(req.query.id||'');
+  if(!videoId)throw httpError(400,'Thiếu mã video cần xóa.');
+  const v=await db.first('SELECT * FROM videos WHERE shop=? AND id=?',[user.id,videoId]);
+  if(!v)throw httpError(404,'Không tìm thấy video.');
+  await removeVideo(config,v.file_key);
+  if(v.drive_id){
+   await drive.remove(user.id,v.drive_id);
+  }
+  await db.query('DELETE FROM videos WHERE shop=? AND id=?',[user.id,videoId]);
+  res.json({ok:true,id:videoId});
+ });
  app.get('/api/shops',async(req,res)=>{
   const user=await requireUser(req,db),shops=await db.query('SELECT s.id,s.name,s.created_at,s.revision,m.role FROM shops s JOIN members m ON s.id=m.shop WHERE m.user_id=? ORDER BY s.created_at',[user.id]);let members=[],connected=false;
   if(req.query.shop){const a=await shopAccess(req,db);if(a.role==='owner')members=await db.query('SELECT u.id AS user,u.email,m.role FROM members m JOIN users u ON u.id=m.user_id WHERE m.shop=?',[a.shop]);connected=!!await db.first('SELECT shop FROM integrations WHERE shop=?',[a.shop]);}
