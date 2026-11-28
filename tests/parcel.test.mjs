@@ -1,0 +1,4 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {parcelCode,recordingDay} from '../lib/parcel.mjs';
+test('direct barcode and structured QR identify the same parcel without an order import',()=>{assert.equal(parcelCode(' spxvn06276506263a '),'SPXVN06276506263A');assert.equal(parcelCode('{"tracking_no":"spxvn06276506263a"}'),'SPXVN06276506263A');assert.equal(parcelCode('https://carrier.example/scan?tracking=SPXVN06276506263A'),'SPXVN06276506263A');});
+test('unrelated QR URLs and invalid filenames cannot become video identifiers',()=>{for(const raw of ['','x','../../secret','https://example.com/','CODE WITH SPACE','A'.repeat(51)])assert.throws(()=>parcelCode(raw));});
+test('day folders use Vietnam local recording day, including midnight boundaries',()=>{assert.equal(recordingDay('2026-11-28T16:59:59Z'),'2026-11-28');assert.equal(recordingDay('2026-11-28T17:00:00Z'),'2026-11-29');});
