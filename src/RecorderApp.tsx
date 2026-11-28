@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Camera,Video,Settings,CheckCircle2,Square,LogOut,CloudUpload,Folder,FolderOpen,ArrowLeft,ChevronRight,Search,Play,Download,Sparkles} from 'lucide-react';
+import {Camera,Video,Settings,CheckCircle2,Square,LogOut,CloudUpload,Folder,FolderOpen,ArrowLeft,ChevronRight,Search,Play,Download,Sparkles,ShieldCheck,RefreshCw} from 'lucide-react';
 import {scanVideo} from '../lib/decoder';
 import {createParcelFeedback} from '../lib/parcel-feedback.mjs';
 import {parcelCode,recordingDay} from '../lib/parcel.mjs';
@@ -29,7 +29,7 @@ function formatDayDisplay(dayStr:string){
  return formatted;
 }
 
-export default function RecorderApp({user,onLogout}:{user:{id:string;name:string;email:string};onLogout:()=>Promise<void>}){
+export default function RecorderApp({user,onLogout}:{user:{id:string;name:string;email:string;isAdmin?:boolean;isApproved?:boolean};onLogout:()=>Promise<void>}){
  const [tab,setTab]=useState('camera');
  const [ready,setReady]=useState(false);
  const [active,setActive]=useState('');
@@ -48,6 +48,33 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
  const [search,setSearch]=useState('');
  const [preview,setPreview]=useState('');
  const [sending,setSending]=useState(false);
+ const [adminUsers,setAdminUsers]=useState<any[]>([]);
+ const [adminStats,setAdminStats]=useState<any>(null);
+ const [adminLoading,setAdminLoading]=useState(false);
+ const [adminSearch,setAdminSearch]=useState('');
+ const [adminMsg,setAdminMsg]=useState('');
+
+ async function loadAdminData(){
+  if(!user.isAdmin)return;
+  setAdminLoading(true);
+  try{
+   const res=await api('/api/admin/users');
+   setAdminUsers(res.users||[]);
+   setAdminStats(res.stats||null);
+  }catch(e:any){setAdminMsg(e.message||'Chưa tải được danh sách người dùng.');}
+  finally{setAdminLoading(false);}
+ }
+
+ async function handleUserAction(id:string,action:'approve'|'revoke'|'delete'){
+  if(action==='delete'&&!window.confirm('Bạn có chắc muốn xóa người dùng này?'))return;
+  try{
+   await api('/api/admin/users',{action,id});
+   setAdminMsg(action==='approve'?'Đã duyệt quyền thành công!':action==='revoke'?'Đã khóa quyền thành công!':'Đã xóa người dùng thành công!');
+   await loadAdminData();
+  }catch(e:any){setAdminMsg(e.message||'Thao tác thất bại.');}
+ }
+
+ useEffect(()=>{if(tab==='admin')loadAdminData();},[tab]);
 
  const player=useRef<HTMLVideoElement>(null);
  const stream=useRef<MediaStream|null>(null);
@@ -507,6 +534,95 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
      )}
     </>}
 
+    {tab==='admin'&&user.isAdmin&&<section className="rec-settings rec-panel" style={{maxWidth:960,margin:'0 auto'}}>
+     <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16,flexWrap:'wrap',gap:10}}>
+      <div>
+       <h1 style={{display:'flex',alignItems:'center',gap:8,margin:0,fontSize:22}}><ShieldCheck size={26} color="#2563eb"/> Quản trị duyệt thành viên</h1>
+       <p style={{margin:'4px 0 0',color:'#64748b',fontSize:14}}>Admin: <strong>{user.email}</strong> · Phê duyệt và cấp quyền sử dụng bàn quay PackCam</p>
+      </div>
+      <button className="rec-folder-btn" onClick={loadAdminData} disabled={adminLoading} style={{display:'inline-flex',alignItems:'center',gap:6}}>
+       <RefreshCw size={15}/> Làm mới
+      </button>
+     </div>
+
+     {adminMsg&&<div className="rec-folder-btn" style={{background:'#eff6ff',borderColor:'#bfdbfe',color:'#1e40af',width:'100%',textAlign:'left',marginBottom:16}}>{adminMsg}</div>}
+
+     {adminStats&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(140px,1fr))',gap:10,marginBottom:20}}>
+      <div style={{background:'#f8fafc',padding:14,borderRadius:10,border:'1px solid #e2e8f0'}}>
+       <div style={{fontSize:12,color:'#64748b'}}>Tổng thành viên</div>
+       <div style={{fontSize:22,fontWeight:700,color:'#0f172a'}}>{adminStats.totalUsers}</div>
+      </div>
+      <div style={{background:adminStats.pendingUsers>0?'#fffbeb':'#f8fafc',padding:14,borderRadius:10,border:adminStats.pendingUsers>0?'1px solid #fde68a':'1px solid #e2e8f0'}}>
+       <div style={{fontSize:12,color:adminStats.pendingUsers>0?'#b45309':'#64748b'}}>Chờ duyệt</div>
+       <div style={{fontSize:22,fontWeight:700,color:adminStats.pendingUsers>0?'#d97706':'#0f172a'}}>{adminStats.pendingUsers}</div>
+      </div>
+      <div style={{background:'#f8fafc',padding:14,borderRadius:10,border:'1px solid #e2e8f0'}}>
+       <div style={{fontSize:12,color:'#64748b'}}>Đã cấp quyền</div>
+       <div style={{fontSize:22,fontWeight:700,color:'#16a34a'}}>{adminStats.approvedUsers}</div>
+      </div>
+      <div style={{background:'#f8fafc',padding:14,borderRadius:10,border:'1px solid #e2e8f0'}}>
+       <div style={{fontSize:12,color:'#64748b'}}>Tổng video đã lưu</div>
+       <div style={{fontSize:22,fontWeight:700,color:'#2563eb'}}>{adminStats.totalVideos}</div>
+      </div>
+     </div>}
+
+     <div style={{marginBottom:16}}>
+      <input type="search" placeholder="Tìm thành viên theo tên hoặc email..." value={adminSearch} onChange={e=>setAdminSearch(e.target.value)} style={{width:'100%',padding:'10px 14px',borderRadius:8,border:'1px solid #cbd5e1',fontSize:14}}/>
+     </div>
+
+     <div style={{overflowX:'auto',border:'1px solid #e2e8f0',borderRadius:10}}>
+      <table style={{width:'100%',borderCollapse:'collapse',textAlign:'left',fontSize:14}}>
+       <thead>
+        <tr style={{background:'#f8fafc',borderBottom:'1px solid #e2e8f0',color:'#475569'}}>
+         <th style={{padding:'12px 14px'}}>Thành viên</th>
+         <th style={{padding:'12px 14px'}}>Ngày tham gia</th>
+         <th style={{padding:'12px 14px'}}>Video</th>
+         <th style={{padding:'12px 14px'}}>Trạng thái</th>
+         <th style={{padding:'12px 14px',textAlign:'right'}}>Thao tác</th>
+        </tr>
+       </thead>
+       <tbody>
+        {adminUsers.filter(u=>!adminSearch||u.email.toLowerCase().includes(adminSearch.toLowerCase())||(u.name||'').toLowerCase().includes(adminSearch.toLowerCase())).map(u=>(
+         <tr key={u.id} style={{borderBottom:'1px solid #f1f5f9'}}>
+          <td style={{padding:'12px 14px'}}>
+           <div style={{fontWeight:600,color:'#0f172a'}}>{u.name||'Người dùng'}</div>
+           <div style={{fontSize:12,color:'#64748b'}}>{u.email}</div>
+          </td>
+          <td style={{padding:'12px 14px',color:'#64748b',fontSize:13}}>{new Date(u.created_at).toLocaleDateString('vi-VN')}</td>
+          <td style={{padding:'12px 14px',fontWeight:600}}>{u.video_count||0}</td>
+          <td style={{padding:'12px 14px'}}>
+           {u.isAdmin?(
+            <span style={{padding:'3px 8px',borderRadius:6,fontSize:12,fontWeight:600,background:'#ede9fe',color:'#7c3aed'}}>👑 Admin</span>
+           ):u.is_approved?(
+            <span style={{padding:'3px 8px',borderRadius:6,fontSize:12,fontWeight:600,background:'#dcfce7',color:'#15803d'}}>✓ Đã duyệt</span>
+           ):(
+            <span style={{padding:'3px 8px',borderRadius:6,fontSize:12,fontWeight:600,background:'#fef3c7',color:'#b45309'}}>⏳ Chờ duyệt</span>
+           )}
+          </td>
+          <td style={{padding:'12px 14px',textAlign:'right'}}>
+           {u.isAdmin?(
+            <span style={{fontSize:12,color:'#94a3b8'}}>Toàn quyền</span>
+           ):(
+            <div style={{display:'inline-flex',gap:6}}>
+             {!u.is_approved?(
+              <button onClick={()=>handleUserAction(u.id,'approve')} style={{background:'#2563eb',color:'#fff',border:'none',padding:'6px 12px',borderRadius:6,fontSize:13,fontWeight:600,cursor:'pointer'}}>Duyệt quyền</button>
+             ):(
+              <button onClick={()=>handleUserAction(u.id,'revoke')} style={{background:'#f1f5f9',color:'#475569',border:'1px solid #cbd5e1',padding:'6px 10px',borderRadius:6,fontSize:13,cursor:'pointer'}}>Khóa quyền</button>
+             )}
+             <button onClick={()=>handleUserAction(u.id,'delete')} style={{background:'#fee2e2',color:'#dc2626',border:'none',padding:'6px 10px',borderRadius:6,fontSize:13,cursor:'pointer'}}>Xóa</button>
+            </div>
+           )}
+          </td>
+         </tr>
+        ))}
+        {!adminUsers.length&&!adminLoading&&(
+         <tr><td colSpan={5} style={{padding:24,textAlign:'center',color:'#64748b'}}>Chưa có người dùng nào.</td></tr>
+        )}
+       </tbody>
+      </table>
+     </div>
+    </section>}
+
     {tab==='settings'&&<section className="rec-settings rec-panel">
      <h1>Tài khoản & Google Drive</h1>
      <p>{user.email}</p>
@@ -530,9 +646,15 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
    </main>
 
    <nav className="rec-nav">
-    {[['camera','Quay đóng hàng',Camera],['videos','Kho video',Video],['settings','Tài khoản',Settings]].map(([id,label,Icon]:any)=>(
+    {[
+     ['camera','Quay đóng hàng',Camera],
+     ['videos','Kho video',Video],
+     ...(user.isAdmin?[['admin','Quản trị',ShieldCheck]]:[]),
+     ['settings','Tài khoản',Settings]
+    ].map(([id,label,Icon]:any)=>(
      <button key={id} className={tab===id?'selected':''} disabled={ready&&id!=='camera'} onClick={()=>setTab(id)}>
       <Icon size={22}/>{label}
+      {id==='admin'&&adminStats?.pendingUsers>0&&<span style={{background:'#ef4444',color:'#fff',fontSize:10,fontWeight:700,borderRadius:10,padding:'1px 5px',marginLeft:4}}>{adminStats.pendingUsers}</span>}
      </button>
     ))}
    </nav>

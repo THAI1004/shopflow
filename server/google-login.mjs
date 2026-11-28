@@ -28,7 +28,10 @@ export function createGoogleLogin({db,config,fetchImpl=fetch,verifyToken}){
    let existing=await tx.first('SELECT id,email,name FROM users WHERE email=? FOR UPDATE',[email]);
    // Auto-link legacy accounts only when Google is authoritative for the email.
    if(existing&&!email.endsWith('@gmail.com')&&!identity.hd)throw httpError(409,'Email này đã có tài khoản cũ. Cần xác minh chủ tài khoản trước khi liên kết Google.');
-   if(!existing){existing={id:randomUUID(),email,name:String(identity.name||email.split('@')[0]).slice(0,100)};await tx.query('INSERT INTO users(id,email,name,password_hash,created_at) VALUES(?,?,?,?,?)',[existing.id,existing.email,existing.name,'GOOGLE_ONLY',new Date().toISOString()]);}
+   const adminEmail=(config?.adminEmail||process.env.ADMIN_EMAIL||'thaiphph52804@gmail.com').toLowerCase();
+   const isAdmin=email===adminEmail;
+   if(!existing){existing={id:randomUUID(),email,name:String(identity.name||email.split('@')[0]).slice(0,100)};await tx.query('INSERT INTO users(id,email,name,password_hash,created_at,is_approved) VALUES(?,?,?,?,?,?)',[existing.id,existing.email,existing.name,'GOOGLE_ONLY',new Date().toISOString(),isAdmin?1:0]);}
+   else if(isAdmin&&!existing.is_approved){await tx.query('UPDATE users SET is_approved=1 WHERE id=?',[existing.id]);}
    await tx.query('INSERT INTO google_accounts(subject,user_id) VALUES(?,?)',[identity.sub,existing.id]);return existing;
   });
   await clearSession(req,res,db,config);await issueSession(res,db,config,user);return user;

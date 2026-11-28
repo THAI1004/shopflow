@@ -1,7 +1,7 @@
 import {createGoogleLogin} from './google-login.mjs';
 import {day} from '../lib/orders.mjs';
 import express from 'express';import helmet from 'helmet';import path from 'node:path';import {randomUUID,randomBytes,createHash} from 'node:crypto';import {existsSync,readFileSync} from 'node:fs';
-import {root} from './config.mjs';import {httpError,digest,currentUser,requireUser,requireOrigin,issueSession,clearSession,shopAccess,rateLimit} from './security.mjs';
+import {root} from './config.mjs';import {httpError,digest,currentUser,requireUser,requireAdmin,requireOrigin,issueSession,clearSession,shopAccess,rateLimit} from './security.mjs';
 import {EventEmitter} from 'node:events';
 import {importOrders,recordEvent,bump,deleteOrdersBulk,deleteRevenueOrders} from './domain.mjs';import {putVideo,streamVideo} from './storage.mjs';import {createDrive} from './drive.mjs';
 const now=()=>new Date().toISOString();
@@ -15,7 +15,7 @@ export async function createApp({db,config,fetchImpl=fetch}){
  app.use('/api/video',async(req,res,next)=>{await shopAccess(req,db);if(req.method==='POST'){if(uploads>=2)throw httpError(429,'Máy chủ đang nhận video khác. Bản trên thiết bị được giữ, hãy tải lại sau.');uploads++;let released=false;const release=()=>{if(!released){released=true;uploads--;}};res.on('finish',release);res.on('close',release);}next();});
  app.use('/api/video',express.raw({type:()=>true,limit:'128mb'}));app.use(express.json({limit:'2mb'}));
  app.get('/api/health',async(_req,res)=>{await db.query('SELECT 1');res.json({ok:true});});
- app.get('/api/auth',async(req,res)=>res.json({user:await currentUser(req,db),registration:false,googleConfigured:!!(config.googleId&&config.googleSecret)}));
+ app.get('/api/auth',async(req,res)=>res.json({user:await currentUser(req,db,config),registration:false,googleConfigured:!!(config.googleId&&config.googleSecret)}));
  app.post('/api/auth',async(req,res)=>{
   const b=req.body||{};if(b.action==='logout'){await clearSession(req,res,db,config);res.json({ok:true});return;}
   throw httpError(403,'Ứng dụng chỉ hỗ trợ đăng nhập bằng Google.');
@@ -56,6 +56,44 @@ export async function createApp({db,config,fetchImpl=fetch}){
   }
   if(b.action==='remove'){
    if(b.user===a.user.id)throw httpError(400,'Không thể gỡ chủ shop.');await db.transaction(async tx=>{await tx.query("DELETE FROM members WHERE shop=? AND user_id=? AND role!='owner'",[a.shop,String(b.user)]);await bump(tx,a.shop);});res.json({ok:true});return;
+  }
+  throw httpError(400,'Thao tác không hợp lệ.');
+ });
+ app.get('/api/admin/users',async(req,res)=>{
+  await requireAdmin(req,db,config);
+  const users=await db.query(`SELECT u.id,u.email,u.name,u.created_at,u.is_approved,(SELECT COUNT(*) FROM videos v WHERE v.shop=u.id) AS video_count FROM users u ORDER BY u.created_at DESC`);
+  const totalVideos=(await db.first('SELECT COUNT(*) AS c FROM videos'))?.c||0;
+  const totalOrders=(await db.first('SELECT COUNT(*) AS c FROM orders'))?.c||0;
+  res.json({
+   users:users.map(u=>({...u,is_approved:u.email.toLowerCase()===config.adminEmail?1:Number(u.is_approved||0),isAdmin:u.email.toLowerCase()===config.adminEmail})),
+   stats:{
+    totalUsers:users.length,
+    pendingUsers:users.filter(u=>u.email.toLowerCase()!==config.adminEmail&&!u.is_approved).length,
+    approvedUsers:users.filter(u=>u.email.toLowerCase()===config.adminEmail||u.is_approved).length,
+    totalVideos,
+    totalOrders
+   }
+  });
+ });
+ app.post('/api/admin/users',async(req,res)=>{
+  await requireAdmin(req,db,config);
+  const {action,id}=req.body||{};
+  if(!id)throw httpError(400,'Thiếu mã người dùng.');
+  const target=await db.first('SELECT id,email FROM users WHERE id=?',[id]);
+  if(!target)throw httpError(404,'Không tìm thấy người dùng.');
+  if(target.email.toLowerCase()===config.adminEmail)throw httpError(400,'Không thể thay đổi quyền tài khoản Admin tối cao.');
+  if(action==='approve'){
+   await db.query('UPDATE users SET is_approved=1 WHERE id=?',[id]);
+   res.json({ok:true,status:'approved'});return;
+  }
+  if(action==='revoke'){
+   await db.query('UPDATE users SET is_approved=0 WHERE id=?',[id]);
+   await db.query('DELETE FROM sessions WHERE user_id=?',[id]);
+   res.json({ok:true,status:'revoked'});return;
+  }
+  if(action==='delete'){
+   await db.query('DELETE FROM users WHERE id=?',[id]);
+   res.json({ok:true,deleted:true});return;
   }
   throw httpError(400,'Thao tác không hợp lệ.');
  });
