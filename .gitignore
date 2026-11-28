@@ -8,3 +8,5 @@ outputs/
 !.env.example
 *.log
 *.tsbuildinfo
+client_secret*.json
+*.pem

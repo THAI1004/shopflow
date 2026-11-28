@@ -1,5 +1,38 @@
-import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';import {createReadStream} from 'node:fs';import {Readable} from 'node:stream';
+import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';import {createReadStream,existsSync,statSync,renameSync,unlinkSync} from 'node:fs';import {Readable} from 'node:stream';
+import {execFile} from 'node:child_process';import {promisify} from 'node:util';
 import {digest,httpError} from './security.mjs';import {videoPath,removeVideo} from './storage.mjs';import {recordEvent,bump} from './domain.mjs';import {day} from '../lib/orders.mjs';
+const execFileAsync=promisify(execFile);
+export async function compressVideoIfNeeded(config,video,db){
+ try{
+  const original=videoPath(config,video.file_key);
+  if(!existsSync(original))return video;
+  const originalSize=statSync(original).size;
+  if(originalSize<1048576)return video;
+  const tmpOut=original+'.opt.mp4';
+  try{
+   await execFileAsync('ffmpeg',[
+    '-y','-i',original,
+    '-c:v','libx264','-crf','26','-preset','fast',
+    '-pix_fmt','yuv420p','-c:a','aac','-b:a','64k',
+    '-movflags','+faststart',tmpOut
+   ],{timeout:90000});
+   if(existsSync(tmpOut)){
+    const newSize=statSync(tmpOut).size;
+    if(newSize>1000&&newSize<originalSize*0.95){
+     unlinkSync(original);
+     renameSync(tmpOut,original);
+     await db.query('UPDATE videos SET bytes=?,mime=? WHERE id=?',[newSize,'video/mp4',video.id]);
+     return {...video,bytes:newSize,mime:'video/mp4'};
+    }else{
+     unlinkSync(tmpOut);
+    }
+   }
+  }catch{
+   try{if(existsSync(tmpOut))unlinkSync(tmpOut);}catch{}
+  }
+ }catch{}
+ return video;
+}
 export function encryptConfig(value,secret){const key=createHash('sha256').update('shopflow-drive|'+secret).digest(),iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv),data=Buffer.concat([cipher.update(JSON.stringify(value),'utf8'),cipher.final()]);return [iv,cipher.getAuthTag(),data].map(b=>b.toString('base64url')).join('.');}
 export function decryptConfig(value,secret){const [iv,tag,data]=value.split('.').map(v=>Buffer.from(v,'base64url')),key=createHash('sha256').update('shopflow-drive|'+secret).digest(),cipher=createDecipheriv('aes-256-gcm',key,iv);cipher.setAuthTag(tag);return JSON.parse(Buffer.concat([cipher.update(data),cipher.final()]).toString('utf8'));}
 export function createDrive({db,config,fetchImpl=fetch}){
@@ -26,7 +59,9 @@ export function createDrive({db,config,fetchImpl=fetch}){
  }
  async function dateFolder(token,root,name,shop){if(!/^[a-zA-Z0-9_-]+$/.test(root))throw httpError(400,'Thư mục Drive không hợp lệ.');const q=`'${root}' in parents and trashed=false and mimeType='application/vnd.google-apps.folder' and name='${name}'`;const j=await (await google(token,'https://www.googleapis.com/drive/v3/files?fields=files(id)&q='+encodeURIComponent(q))).json();if(j.files?.length)return j.files[0].id;const folder=await (await google(token,'https://www.googleapis.com/drive/v3/files?fields=id',{method:'POST',headers:jsonHeaders,body:JSON.stringify({name,parents:[root],mimeType:'application/vnd.google-apps.folder',appProperties:{shopflowShop:shop}})})).json();return folder.id;}
  async function sync(shop,id){
-  let v=await db.first('SELECT * FROM videos WHERE shop=? AND id=?',[shop,id]);if(!v)throw httpError(404,'Không tìm thấy video.');if(v.drive_status==='saved')return {ok:true,id:v.drive_id};if(v.drive_status==='expired')throw httpError(410,'Video đã hết hạn.');const {token,data}=await connection(shop);
+  let v=await db.first('SELECT * FROM videos WHERE shop=? AND id=?',[shop,id]);if(!v)throw httpError(404,'Không tìm thấy video.');if(v.drive_status==='saved')return {ok:true,id:v.drive_id};if(v.drive_status==='expired')throw httpError(410,'Video đã hết hạn.');
+  v=await compressVideoIfNeeded(config,v,db);
+  const {token,data}=await connection(shop);
   const complete=async()=>{await db.transaction(async tx=>{await tx.query("UPDATE videos SET drive_status='saved' WHERE shop=? AND id=?",[shop,id]);await bump(tx,shop);});await removeVideo(config,v.file_key);return {ok:true,id:v.drive_id};};
   if(v.drive_id){const r=await fetchImpl('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(v.drive_id)+'?fields=id,size,trashed',{headers:{Authorization:'Bearer '+token}});if(r.ok){const saved=await r.json();if(!saved.trashed&&Number(saved.size)===Number(v.bytes))return complete();}}
   const parent=await dateFolder(token,data.root,day(v.recorded_at),shop);if(!v.drive_id){const generated=await (await google(token,'https://www.googleapis.com/drive/v3/files/generateIds?count=1&space=drive')).json();if(!generated.ids?.[0])throw httpError(502,'Chưa tạo được mã tệp Drive.');await db.query('UPDATE videos SET drive_id=? WHERE shop=? AND id=? AND drive_id IS NULL',[generated.ids[0],shop,id]);v=await db.first('SELECT * FROM videos WHERE shop=? AND id=?',[shop,id]);}
