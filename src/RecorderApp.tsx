@@ -358,7 +358,7 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
     {error&&<div className="rec-alert" role="alert">{error}<button onClick={()=>setError('')}>×</button></div>}
 
     {tab==='camera'&&<>
-     <div className="rec-heading rec-camera-heading">
+     <div className="rec-heading">
       <h1>Quét mã · Đóng hàng · Tự lưu</h1>
       <p>Mỗi mã vận đơn 1 video riêng biệt · Tự động nén và tải lên Google Drive</p>
      </div>
@@ -383,8 +383,7 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
        <strong className="rec-current">{active||'— — —'}</strong>
        <p role="status">{message||'Quét mã vận đơn để tự bắt đầu ghi hình.'}</p>
        <div className="rec-success"><CheckCircle2 size={22}/><span>Giơ mã mới: lưu đơn cũ và bắt đầu đơn mới.</span></div>
-       <div className="rec-panel-config">
-        <label>
+       <label>
          Chất lượng video
          <select value={quality} disabled={ready} onChange={e=>{
           const q=e.target.value;
@@ -399,21 +398,18 @@ export default function RecorderApp({user,onLogout}:{user:{id:string;name:string
         <label className="rec-checkbox">
          <input type="checkbox" checked={mic} disabled={ready} onChange={e=>setMic(e.target.checked)}/> Thu âm micro
         </label>
-       </div>
-       <div className="rec-quality-note">
-        <Sparkles size={16} style={{display:'inline',verticalAlign:'text-bottom',marginRight:6}}/>
-        Tự động lấy nét và nén video H.264 trước khi tải lên Drive để giữ độ nét.
-       </div>
-       <p className="rec-note">Giữ trang mở khi quay. Mã đang quay không tạo video mới khi quét lại.</p>
-       <div className="rec-panel-actions">
+        <div className="rec-quality-note">
+         <Sparkles size={16} style={{display:'inline',verticalAlign:'text-bottom',marginRight:6}}/>
+         Tự động lấy nét liên tục và nén video H.264 trước khi tải lên Drive.
+        </div>
+        <p className="rec-note">Giữ trang mở khi quay. Mã đang quay không tạo video mới khi quét lại.</p>
         <button className="rec-secondary" onClick={()=>{feedback.current.prime().then(()=>{feedback.current.success();feedback.current.speak('Bắt đầu quay.');});}}>
-         Nghe thử loa
+         Nghe thử âm báo
         </button>
         <button className="rec-secondary" onClick={()=>setTab('videos')}>
-         <CloudUpload size={18}/> {pending.length} video máy {sending?'· Đang tải':''}
+         <CloudUpload size={18}/> {pending.length} video trên máy {sending?'· Đang tải':''}
         </button>
-       </div>
-      </aside>
+       </aside>
      </div>
     </>}
 
