@@ -17,7 +17,7 @@ function findGoogleCredentials(){
 export function makeConfig(overrides={}){
  const fallbackCreds=(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET)?findGoogleCredentials():{};
  let origin=process.env.APP_ORIGIN;
- if(process.env.RENDER_EXTERNAL_URL&&(!origin||origin.includes('127.0.0.1')||origin.includes('localhost'))){
+ if(process.env.RENDER_EXTERNAL_URL&&(!origin||origin.includes('127.0.0.1')||origin.includes('localhost')||origin.includes('.onrender.com'))){
   origin=process.env.RENDER_EXTERNAL_URL;
  }
  origin=(origin||'http://127.0.0.1:4174').trim().replace(/\/+$/,'');
